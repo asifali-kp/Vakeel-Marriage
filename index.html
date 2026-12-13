@@ -278,6 +278,23 @@
   .music.on{display:grid}
   .music.playing{animation:mspin 6s linear infinite}
   @keyframes mspin{to{transform:rotate(360deg)}}
+  .gate{position:fixed;inset:0;z-index:120;display:grid;place-items:center;padding:24px;touch-action:manipulation;
+    background:radial-gradient(circle at 50% 42%,rgba(255,250,241,.92),rgba(246,237,223,.84));
+    backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);cursor:pointer;
+    opacity:0;pointer-events:none;transition:opacity .6s ease}
+  .gate.show{opacity:1;pointer-events:auto}
+  .gate-card{max-width:420px;width:100%;text-align:center;padding:38px 28px;border-radius:26px;
+    background:rgba(255,250,241,.9);border:1.5px solid rgba(184,146,74,.55);
+    box-shadow:0 24px 60px rgba(90,64,30,.18)}
+  .gate-seal{width:76px;height:76px;border-radius:50%;margin:0 auto 1rem;border:1.5px solid var(--gold);
+    display:grid;place-items:center;font-family:'Great Vibes',cursive;font-size:2rem;color:var(--gold);
+    background:radial-gradient(circle,#fffaf1,var(--cream));box-shadow:0 0 0 6px rgba(184,146,74,.14)}
+  .gate-card .eyebrow{margin-bottom:.35rem}
+  .gate-card h2{font-family:'Great Vibes',cursive;font-weight:400;font-size:clamp(2.2rem,7vw,3rem);line-height:1.15;color:var(--ink)}
+  .gate-cta{display:inline-flex;align-items:center;gap:10px;margin-top:1.5rem;padding:13px 28px;border-radius:999px;
+    border:none;background:linear-gradient(90deg,#c9a45c,#e6cd92);color:var(--ink);font:inherit;font-weight:500;
+    letter-spacing:.08em;cursor:pointer;box-shadow:0 10px 24px rgba(90,64,30,.2)}
+  .gate-sub{margin-top:.85rem;font-size:.75rem;letter-spacing:.2em;text-transform:uppercase;color:var(--muted)}
 
   footer{background:radial-gradient(ellipse at top,#3a4a31,var(--hedge-deep) 70%);color:var(--ivory);text-align:center;overflow:hidden;position:relative}
   footer .wrap{padding:120px 20px 150px}
@@ -658,6 +675,15 @@
   </div>
 </section>
 
+<div class="gate" id="inviteGate" role="dialog" aria-modal="true" aria-label="Open wedding invitation">
+  <div class="gate-card">
+    <div class="gate-seal" data-bind="monogram">R&amp;F</div>
+    <div class="eyebrow">Wedding Invitation</div>
+    <h2><span data-bind="groom">Adv. Ramees</span> &amp; <span data-bind="bride">Fathimath Rifana</span></h2>
+    <button class="gate-cta" type="button">♪ Open Invitation</button>
+    <div class="gate-sub">Tap anywhere to enter with music</div>
+  </div>
+</div>
 <button class="music" id="music" type="button" aria-label="Play music" title="Play music">♪</button>
 <audio id="song" src="assets/song.mp3" loop autoplay preload="auto"></audio>
 
@@ -721,7 +747,7 @@ document.getElementById('gcalBtn').href = 'https://calendar.google.com/calendar/
   `&dates=${rc.start}/${rc.end}&ctz=Asia/Kolkata&location=` + encodeURIComponent(rc.where) + '&details=' + encodeURIComponent('https://maps.google.com/?q=' + geo);
 
 /* ===== Music (needs assets/song.mp3; button stays hidden if the file is missing) ===== */
-const song = document.getElementById('song'), mBtn = document.getElementById('music');
+const song = document.getElementById('song'), mBtn = document.getElementById('music'), gate = document.getElementById('inviteGate');
 let manualPause = false;
 const syncMusicBtn = () => {
   const playing = !song.paused;
@@ -729,28 +755,44 @@ const syncMusicBtn = () => {
   mBtn.title = playing ? 'Pause music' : 'Play music';
   mBtn.setAttribute('aria-label', mBtn.title);
 };
+const hideGate = () => gate && gate.classList.remove('show');
 const unlockEvents = ['pointerdown', 'pointerup', 'touchstart', 'touchend', 'mousedown', 'click', 'keydown', 'wheel', 'scroll'];
 const clearUnlock = () => unlockEvents.forEach(ev => window.removeEventListener(ev, onFirstGesture, true));
-function tryPlay() {
+function tryPlay(showGateOnBlock = false) {
   if (manualPause) return;
-  if (!song.paused) { clearUnlock(); syncMusicBtn(); return; }
-  song.play().then(() => { clearUnlock(); syncMusicBtn(); }).catch(() => {});
+  if (!song.paused) { hideGate(); clearUnlock(); syncMusicBtn(); return; }
+  const p = song.play();
+  if (p && typeof p.then === 'function') {
+    p.then(() => { hideGate(); clearUnlock(); syncMusicBtn(); }).catch(err => {
+      if (showGateOnBlock && gate && err && err.name === 'NotAllowedError') gate.classList.add('show');
+    });
+  }
 }
 function onFirstGesture(e) {
-  if (e.target && (e.target === mBtn || mBtn.contains(e.target))) return;
-  tryPlay();
+  if (e.target && ((mBtn && mBtn.contains(e.target)) || (gate && gate.contains(e.target)))) return;
+  tryPlay(false);
 }
-song.addEventListener('loadedmetadata', () => { mBtn.classList.add('on'); tryPlay(); });
-song.addEventListener('canplay', tryPlay);
-song.addEventListener('play', () => { manualPause = false; clearUnlock(); syncMusicBtn(); });
+if (gate) {
+  gate.onclick = () => {
+    manualPause = false;
+    hideGate();
+    clearUnlock();
+    const p = song.play();
+    if (p && typeof p.then === 'function') p.then(syncMusicBtn).catch(() => {});
+  };
+}
+song.addEventListener('loadedmetadata', () => { mBtn.classList.add('on'); tryPlay(true); });
+song.addEventListener('canplay', () => tryPlay(true));
+song.addEventListener('play', () => { manualPause = false; hideGate(); clearUnlock(); syncMusicBtn(); });
 song.addEventListener('pause', syncMusicBtn);
-song.addEventListener('error', () => mBtn.classList.remove('on'));
+song.addEventListener('error', () => { hideGate(); mBtn.classList.remove('on'); });
 if (song.readyState >= 1) mBtn.classList.add('on');
 unlockEvents.forEach(ev => window.addEventListener(ev, onFirstGesture, { capture: true, passive: true }));
-window.addEventListener('load', tryPlay, { once: true });
-tryPlay();
+window.addEventListener('load', () => tryPlay(true), { once: true });
+tryPlay(true);
 mBtn.onclick = () => {
   clearUnlock();
+  hideGate();
   if (song.paused) { manualPause = false; song.play().then(syncMusicBtn).catch(() => {}); }
   else { manualPause = true; song.pause(); syncMusicBtn(); }
 };
