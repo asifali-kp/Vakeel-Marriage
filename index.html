@@ -722,15 +722,17 @@ document.getElementById('gcalBtn').href = 'https://calendar.google.com/calendar/
 
 /* ===== Music (needs assets/song.mp3; button stays hidden if the file is missing) ===== */
 const song = document.getElementById('song'), mBtn = document.getElementById('music');
+let manualPause = false;
 const syncMusicBtn = () => {
   const playing = !song.paused;
   mBtn.classList.toggle('playing', playing);
   mBtn.title = playing ? 'Pause music' : 'Play music';
   mBtn.setAttribute('aria-label', mBtn.title);
 };
-const unlockEvents = ['pointerdown', 'touchstart', 'click', 'keydown'];
-const clearUnlock = () => unlockEvents.forEach(ev => document.removeEventListener(ev, onFirstGesture, true));
+const unlockEvents = ['pointerdown', 'pointerup', 'touchstart', 'touchend', 'mousedown', 'click', 'keydown', 'wheel', 'scroll'];
+const clearUnlock = () => unlockEvents.forEach(ev => window.removeEventListener(ev, onFirstGesture, true));
 function tryPlay() {
+  if (manualPause) return;
   if (!song.paused) { clearUnlock(); syncMusicBtn(); return; }
   song.play().then(() => { clearUnlock(); syncMusicBtn(); }).catch(() => {});
 }
@@ -739,16 +741,18 @@ function onFirstGesture(e) {
   tryPlay();
 }
 song.addEventListener('loadedmetadata', () => { mBtn.classList.add('on'); tryPlay(); });
-song.addEventListener('play', () => { clearUnlock(); syncMusicBtn(); });
+song.addEventListener('canplay', tryPlay);
+song.addEventListener('play', () => { manualPause = false; clearUnlock(); syncMusicBtn(); });
 song.addEventListener('pause', syncMusicBtn);
 song.addEventListener('error', () => mBtn.classList.remove('on'));
 if (song.readyState >= 1) mBtn.classList.add('on');
-unlockEvents.forEach(ev => document.addEventListener(ev, onFirstGesture, { capture: true, passive: true }));
+unlockEvents.forEach(ev => window.addEventListener(ev, onFirstGesture, { capture: true, passive: true }));
+window.addEventListener('load', tryPlay, { once: true });
 tryPlay();
 mBtn.onclick = () => {
   clearUnlock();
-  if (song.paused) song.play().then(syncMusicBtn).catch(() => {});
-  else { song.pause(); syncMusicBtn(); }
+  if (song.paused) { manualPause = false; song.play().then(syncMusicBtn).catch(() => {}); }
+  else { manualPause = true; song.pause(); syncMusicBtn(); }
 };
 
 const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
